@@ -1,0 +1,11 @@
+protocol:
+  port: "9091"
+  host: "0.0.0.0"
+  protocol: "HTTP"
+  
+database:
+  host: "localhost"
+  port: "3306"
+  user: "root"
+  password: "Aravind@123"
+  database: "medics"

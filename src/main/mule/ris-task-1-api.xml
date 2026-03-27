@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:db="http://www.mulesoft.org/schema/mule/db"
+	xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	<flow name="getProductsByCategoryFlow" doc:id="e0275b51-58bf-4068-8968-db7aa8ad6afc" >
+		<http:listener doc:name="EVENT_Trigger" doc:id="466179cf-9d25-40fc-909a-f2cff4a00c44" path="/products/{category}" config-ref="Event_Trigger" allowedMethods="GET"/>
+		<logger level="INFO" doc:name="Params - Category" doc:id="03723c86-3c69-4e6b-abf6-63b12f665485" message='#["URI Param - Category: " ++ attributes.uriParams.category&#10;  ++ " | Manufacturer: " ++ (attributes.queryParams.manufacturer default "ALL")&#10;  ++ " | MinPrice: " ++ (attributes.queryParams.minPrice default "0")&#10;  ++ " | MaxPrice: " ++ (attributes.queryParams.maxPrice default "9999")]'/>
+		<ee:transform doc:name="Storing Attributes into Variables" doc:id="aea021da-3823-4b54-be5a-25725d18c77a" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="category" ><![CDATA[%dw 2.0
+output application/java
+---
+attributes.uriParams.category]]></ee:set-variable>
+				<ee:set-variable variableName="manufacturerList" ><![CDATA[%dw 2.0
+output application/java
+---
+ if (attributes.queryParams.*manufacturer != null 
+      and sizeOf(attributes.queryParams.*manufacturer) > 0)
+    attributes.queryParams.*manufacturer
+  else
+    null]]></ee:set-variable>
+				<ee:set-variable variableName="minPrice" ><![CDATA[%dw 2.0
+output application/java
+---
+(attributes.queryParams.minPrice default "0") as Number]]></ee:set-variable>
+				<ee:set-variable variableName="maxPrice" ><![CDATA[%dw 2.0
+output application/java
+---
+(attributes.queryParams.maxPrice default "9999") as Number]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<db:select doc:name="Medic-Products-Table"
+           doc:id="0118367c-3528-48de-bf69-1cc14396aad4"
+           config-ref="Database_Config">
+
+    <db:sql>
+        <![CDATA[
+        #[
+        var mList = vars.manufacturerList default []
+        ---
+        "
+        SELECT ProductID, ProductName, Category, Manufacturer, PriceUSD, ExpiryDate
+        FROM medical_list
+        WHERE category = :category
+        "
+        ++
+        (
+            if (!isEmpty(mList))
+            " AND Manufacturer IN ("
+            ++ (mList map ("'" ++ $ ++ "'") joinBy ",")
+            ++ ")"
+            else ""
+        )
+        ++
+        "
+        AND PriceUSD >= :minPrice
+        AND PriceUSD <= :maxPrice
+        "
+        ]
+        ]]>
+    </db:sql>
+    <db:input-parameters><![CDATA[#[{
+            category : vars.category,
+            minPrice : vars.minPrice,
+            maxPrice : vars.maxPrice
+        }]]]>
+    </db:input-parameters>
+
+</db:select>
+		<!-- [STUDIO:"Logger"]<logger level="INFO" doc:name="Logger" doc:id="1fa725e3-dff2-46a4-924b-5e52850a08df" message="#[payload&#93;"/> [STUDIO] -->
+		<ee:transform doc:name="Message Format" doc:id="176108ee-dc70-4a03-98e4-88682625d216" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/java
+---
+{
+	totalRecords: sizeOf(payload),
+	filters: {
+		category:	vars.category,
+		manufacturer: vars.manufacturerList default "ALL",
+		priceRange: {
+			minimum: vars.minPrice as String,
+			maximum: vars.maxPrice as String
+		}
+	},
+	products: payload map (item) -> {
+		productId   : item.ProductID,
+        productName : item.ProductName,
+        category    : item.Category,
+        manufacturer: item.Manufacturer,
+        priceUSD    : item.PriceUSD,
+        expiryDate  : item.ExpiryDate
+	}
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="Filtered Product" doc:id="b98dafbe-e02d-4db3-add0-82f3fc44f924" message="#['Response sent with ' ++ sizeOf(payload.products) ++ ' records']"/>
+		<ee:transform doc:name="Transform Message" doc:id="71cdfa78-360d-4de3-ad3a-d5fbb5eacd0a" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+payload]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+	</flow>
+</mule>
